@@ -138,6 +138,43 @@ test('portfolio relay authenticates visitor headers, rejects forgery/expiry and 
  assert.equal(await relay.decodePortfolioRelay(req(body,stamp,'f'.repeat(64))),null);
  assert.equal(await relay.decodePortfolioRelay(req('x'.repeat(4001))),null);
 });
+test('portfolio restores registered IP labels and districts without storing a visitor address',async()=>{
+ const key='isolated-portfolio-relay-test-key-at-least-32-characters';
+ const db=new PGlite();await db.exec(fs.readFileSync(path.join(root,'migrations/001-private-activity.sql'),'utf8'));
+ const load=loader({'@neondatabase/serverless':{neon:()=>({query:async(sql,args)=>(await db.query(sql,args)).rows})}},{LEGAL_PORTFOLIO_RELAY_SECRET:key});
+ const {OWNER_IP}=load('src/lib/activity-view.ts');
+ const relay=load('src/lib/portfolio-relay.ts'),store=load('src/lib/activity-store.ts');
+ const ingest=load('src/app/api/portfolio-activity/route.ts'),report=load('src/app/[adminPath]/events/route.ts');
+ const {ADMIN_COOKIE,createAdminSession}=load('src/lib/activity-crypto.ts'),{NextRequest}=require('next/server');
+ const hash=(ip,day)=>'fd00:'+crypto.createHmac('sha256',key).update('portfolio-network\n'+day+'\n'+ip).digest('hex').slice(0,28).match(/.{4}/g).join(':');
+ const day=new Date().toISOString().slice(0,10),owner=hash(OWNER_IP,day),visitor=hash('203.0.113.9',day);
+ const send=(ip,postal)=>{
+  const date=String(Date.now());
+  const body=JSON.stringify({event:{id:crypto.randomUUID(),action:'visit'},visitor:{
+   'x-vercel-forwarded-for':ip,'x-vercel-ip-country':'KR','x-vercel-ip-city':'Seoul','x-vercel-ip-country-region':'11','x-vercel-ip-postal-code':postal}});
+  const signature=crypto.createHmac('sha256',key).update(date+'\n'+body).digest('hex');
+  return ingest.POST(new Request('https://qa.example/api/portfolio-activity',{method:'POST',body,headers:{
+   origin:'https://leopark-portfolio.vercel.app','x-law-relay-time':date,'x-law-relay-signature':signature}}));
+ };
+ try{
+  assert.equal(relay.registeredPortfolioIp(hash(OWNER_IP,'2026-12-10'),Date.parse('2026-12-11T00:00:20Z')),OWNER_IP);
+  assert.equal(relay.registeredPortfolioIp(visitor,Date.now()),'');
+  await store.saveVerifiedDistrict(OWNER_IP,'성동구');
+  assert.equal((await send(owner,'06090')).status,204);
+  assert.equal((await send(visitor,'06090')).status,204);
+  const saved=await store.readActivityReport(1,'portfolio');
+  assert.equal(saved.events.find(event=>event.ip===owner).district,'성동구');
+  assert.equal(saved.events.find(event=>event.ip===visitor).district,'강남구');
+  assert.ok(!JSON.stringify(saved.events).includes(OWNER_IP));
+  const response=await report.GET(new NextRequest('https://qa.example/'+adminPath+'/events?site=portfolio',{
+   headers:{cookie:ADMIN_COOKIE+'='+createAdminSession()}}),{params:Promise.resolve({adminPath})});
+  assert.equal(response.status,200);
+  const result=await response.json();
+  assert.equal(result.visits,2);
+  assert.equal(result.events.find(event=>event.ip===owner).registeredIp,OWNER_IP);
+  assert.equal(result.events.find(event=>event.ip===visitor).registeredIp,undefined);
+ }finally{await db.close()}
+});
 test('archive preflights byte limits, bounds downloads, caches immutable records and never writes',async()=>{
  let gets=0,lists=0,writes=0,size=100;let cipher;
  const event={id:'old',at:new Date().toISOString(),ip:'203.0.113.8',site:'law',action:'visit',country:'KR',city:'',district:'',location:'',detail:'preserved historical question'};

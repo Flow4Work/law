@@ -188,12 +188,13 @@ export function PrivateActivityConsole({initiallyAuthenticated,initialView,archi
    <div className="private-table-scroll"><table><thead><tr><th><button onClick={()=>{resetPage();setNewest(value=>!value)}} aria-label="시간 순서 바꾸기">접속·활동 시각 {newest?<ArrowDown size={13}/>:<ArrowUp size={13}/>}</button></th><th>IP 주소</th><th>추정 지역 (시·구)</th><th>활동</th><th>내용</th></tr></thead><tbody>
     {rows.map(event=>{
      const anonymous=isActivityRelayAddress(event.ip);
-     const deviceLabel=anonymous?'':activityDeviceLabel(event.ip);
+     const registeredIp=site==='portfolio'&&anonymous?event.registeredIp:'';
+     const deviceLabel=activityDeviceLabel(registeredIp||(anonymous?'':event.ip));
      const level=anonymous?'':confidenceOf(event);
      const content=activityRowContent(event,site);
      return <tr key={event.id}>
       <td className="private-time"><Clock3 size={13}/><time dateTime={event.at}>{dateTime(event.at)}</time></td>
-      <td className="private-ip-cell">{anonymous?'익명':<><button className="private-ip" onClick={()=>{if(cursor||appliedSearch!==event.ip){resetPage();setSearch(event.ip);setAppliedSearch(event.ip)}else void load()}}>{event.ip}</button>{deviceLabel&&<span className="private-self-tag" title={event.ip===PC_IP?'등록한 PC 접속 IP':'직접 확인한 핸드폰 IP'}>{deviceLabel}</span>}{!deviceLabel&&event.ip===selfIp&&<span className="private-self-tag" title="광진구에서 가장 자주 기록된 IP입니다. 본인 접속으로 추정합니다.">내 접속</span>}{event.ipVersion&&<small className="private-ip-version">{event.ipVersion}</small>}</>}</td>
+      <td className="private-ip-cell">{anonymous?registeredIp?<><span className="private-ip">{registeredIp}</span>{deviceLabel&&<span className="private-self-tag">{deviceLabel}</span>}</>:'익명':<><button className="private-ip" onClick={()=>{if(cursor||appliedSearch!==event.ip){resetPage();setSearch(event.ip);setAppliedSearch(event.ip)}else void load()}}>{event.ip}</button>{deviceLabel&&<span className="private-self-tag" title={event.ip===PC_IP?'등록한 PC 접속 IP':'직접 확인한 핸드폰 IP'}>{deviceLabel}</span>}{!deviceLabel&&event.ip===selfIp&&<span className="private-self-tag" title="광진구에서 가장 자주 기록된 IP입니다. 본인 접속으로 추정합니다.">내 접속</span>}{event.ipVersion&&<small className="private-ip-version">{event.ipVersion}</small>}</>}</td>
       <td className="private-location-cell">
        <div className="private-location-line"><strong className="private-location">{locationLabel(event)}</strong>{level&&<span className={'private-confidence private-confidence-'+level}>{confidenceLabels[level]}</span>}</div>
        {!anonymous&&<small className={'private-summary-line'+(event.locationNote?' private-summary-warn':'')} title={locationDetail(event)}>{locationSummary(event)}</small>}

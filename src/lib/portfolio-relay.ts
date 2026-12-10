@@ -1,6 +1,27 @@
 import 'server-only';
 import {createHmac,timingSafeEqual} from 'node:crypto';
+import {isActivityRelayAddress,MOBILE_IP,OWNER_IP,PC_IP} from './activity-view';
 const GEO_HEADERS=['x-vercel-forwarded-for','x-vercel-ip-country','x-vercel-ip-country-region','x-vercel-ip-city','x-vercel-ip-postal-code','x-vercel-ip-latitude','x-vercel-ip-longitude'];
+const registeredAddresses=[OWNER_IP,PC_IP,MOBILE_IP];
+
+/** Only existing owner addresses can be recognized from a daily portfolio pseudonym. */
+export function registeredPortfolioIp(relayIp:string,receivedAt:number){
+ const secret=process.env.LEGAL_PORTFOLIO_RELAY_SECRET;
+ if(!secret||secret.length<32||!Number.isFinite(receivedAt)||!isActivityRelayAddress(relayIp))return '';
+ const day=(at:number)=>new Date(at).toISOString().slice(0,10);
+ // A signed request can reach the collector on the other side of midnight UTC.
+ const dates=new Set([day(receivedAt),day(receivedAt-60_000)]);
+ const token=relayIp.slice(5).replaceAll(':','').toLowerCase();
+ for(const date of dates){
+  for(const address of registeredAddresses){
+   for(const value of [address,'::ffff:'+address]){
+    const candidate=createHmac('sha256',secret).update('portfolio-network\n'+date+'\n'+value).digest('hex').slice(0,28);
+    if(candidate===token)return address;
+   }
+  }
+ }
+ return '';
+}
 /** Signed first-party relay; never trust a public caller's forwarded visitor IP. */
 export async function decodePortfolioRelay(request:Request):Promise<Request|null>{
  const secret=process.env.LEGAL_PORTFOLIO_RELAY_SECRET,time=request.headers.get('x-law-relay-time')||'',signature=request.headers.get('x-law-relay-signature')||'';

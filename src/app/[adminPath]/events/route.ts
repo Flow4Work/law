@@ -7,6 +7,7 @@ import {decodeActivityCursor} from '@/lib/activity-db';
 import {readActivityArchive,validateArchiveRequest} from '@/lib/activity-archive';
 import {ACTIVITY_LABELS,isActivitySite} from '@/lib/activity-types';
 import {modelRequestAllowed} from '@/lib/model-request-origin';
+import {registeredPortfolioIp} from '@/lib/portfolio-relay';
 export const runtime='nodejs';
 export const maxDuration=30;
 export const dynamic='force-dynamic';
@@ -33,7 +34,11 @@ async function report(request:NextRequest,{params}:{params:Promise<{adminPath:st
  try{
   if(!await claimReportAttempt(requestAddress(request.headers).ip))return NextResponse.json({error:'조회 요청이 많습니다. 잠시 후 다시 시도해주세요.'},{status:429,headers:{...headers,'Retry-After':'60'}});
   const result=source==='archive'?await readActivityArchive(date,site,cursor):await readActivityReport(days,site,page||null,{search,action,location,newest:order==='newest'});
-  const value={...result,viewerIp:requestAddress(request.headers).ip};
+  const events=site==='portfolio'?result.events.map(event=>{
+   const registeredIp=registeredPortfolioIp(event.ip,Date.parse(event.at));
+   return registeredIp?{...event,registeredIp}:event;
+  }):result.events;
+  const value={...result,events,viewerIp:requestAddress(request.headers).ip};
   // The response changes only when the records/statistics change, not on every clock tick.
   const {generatedAt,...stable}=value;
   const etag='"'+createHash('sha256').update(JSON.stringify(stable)).digest('base64url')+'"';
