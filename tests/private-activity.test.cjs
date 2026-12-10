@@ -26,6 +26,23 @@ test('activity records are authenticated ciphertext and cannot be read with anot
  assert.throws(()=>api.decryptActivity(encrypted.slice(0,-8)+'tampered'));
  assert.throws(()=>load('activity-crypto',{}, {LEGAL_CONNECTION_SECRET:'a-different-test-secret-at-least-32-characters'}).decryptActivity(encrypted));
 });
+test('the activity table formats portfolio telemetry and preserves older activity text',()=>{
+ const {'activityRowContent':format,isActivityRelayAddress,activityMatches}=load('activity-view',{'./activity-types':load('activity-types')});
+ const dwell={action:'location',detail:'{"type":"dwell","seconds":67}'};
+ const visit={action:'visit',detail:'{"type":"visit","os":"Windows","browser":"Chrome","device":"Desktop","referrer":"example.com"}'};
+ const legacy={action:'view_step',detail:'프로젝트 소개: Law Map'};
+ assert.deepEqual({...format(dwell,'portfolio')},{label:'체류 시간',text:'1분 7초',formatted:true});
+ assert.deepEqual({...format(visit,'portfolio')},{label:'서비스 접속',text:'Windows · Chrome · PC / 유입 example.com',formatted:true});
+ assert.deepEqual({...format(legacy,'portfolio')},{label:'상세 보기',text:legacy.detail,formatted:false});
+ assert.equal(format(dwell,'law').label,'위치 확인');
+ assert.equal(format({action:'visit',detail:'/'},'portfolio').text,'/');
+ const ip='fd00:0001:0002:0003:0004:0005:0006:0007';
+ assert.equal(isActivityRelayAddress(ip),true);
+ assert.equal(isActivityRelayAddress('2001:db8:1111:2222:3333:4444:5555:6666'),false);
+ const stored={...dwell,ip,site:'portfolio',city:'서울특별시'};
+ assert.equal(activityMatches(stored,{search:'체류 시간',action:'location',location:'all'}),true);
+ assert.equal(activityMatches(stored,{search:ip,action:'all',location:'all'}),false);
+});
 test('IP geolocation uses supplied city data and never invents a Seoul district',async()=>{
  const {activityLocation}=load('activity-location');
  const header=new Headers({'x-vercel-forwarded-for':'203.0.113.1','x-vercel-ip-country':'KR','x-vercel-ip-country-region':'11','x-vercel-ip-city':'Seoul'});
